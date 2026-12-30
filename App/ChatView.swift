@@ -10,6 +10,7 @@ struct ChatView: View {
     @AppStorage("sendWithCommandReturn") private var sendWithCommandReturn = false
     @State private var highlightedMessageID: String?
     @Bindable var model: ChatViewModel
+    var minimumHeight: CGFloat = 480
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     // Visibility is sampled only when a navigation command runs.
@@ -55,8 +56,7 @@ struct ChatView: View {
         }
         .environment(\.chatBodyFontSize, ChatTextSize.resolved(textSize).points)
         .background(ChatPalette.background(colorScheme))
-        .frame(minWidth: 400, minHeight: 480)
-        .toolbar { toolbar }
+        .frame(minWidth: 400, minHeight: minimumHeight)
         .task(id: model.historyRange) {
             guard model.historyRange != .forever else { return }
             while !Task.isCancelled {
@@ -498,70 +498,80 @@ struct ChatView: View {
             }
         }.padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            identityToolbarItem.sharedBackgroundVisibility(.hidden)
-            accountToolbarItem.sharedBackgroundVisibility(.hidden)
-        } else {
-            identityToolbarItem
-            accountToolbarItem
-        }
-    }
+struct ChatTitleBar: View {
+    static let height: CGFloat = 30
+    let model: ChatViewModel
 
-    private var identityToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            HStack(spacing: 9) {
-                AvatarView(name: model.session?.dot.displayName ?? "Dot", url: model.session?.dot.avatarURL, size: 31, isDot: true)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(model.session?.dot.displayName ?? "Your Dot").font(.headline)
-                            .lineLimit(1).truncationMode(.tail)
-                        if model.isDemo { Text("DEMO").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 5).padding(.vertical, 2).background(.primary.opacity(0.06), in: Capsule()) }
-                    }
-                    Text(model.connectionLabel).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        .help(model.lastSynced.map { "Last synced " + $0.formatted(date: .abbreviated, time: .shortened) }
-                            ?? "Conversation has not synced yet")
-                }.frame(maxWidth: 160, alignment: .leading)
-            }.padding(.horizontal, 6).frame(maxWidth: 210)
-                .accessibilityElement(children: .combine)
-        }
-    }
-
-    private var accountToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                if let user = model.session?.user {
-                    Text(user.name)
-                    Divider()
+    var body: some View {
+        Rectangle().fill(.bar)
+            .gesture(WindowDragGesture())
+            .overlay {
+                if !model.access.locked {
+                    identity.padding(.horizontal, 76)
                 }
-                Button("Open in Browser", systemImage: "arrow.up.right.square") { model.openChatGPT() }
-                SettingsLink { Label("Settings…", systemImage: "gearshape") }
-                Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
-                    .disabled(model.isSending || model.isConnecting)
-                if model.session != nil {
-                    Divider()
-                    Button("Disconnect dotChat", systemImage: "rectangle.portrait.and.arrow.right") {
-                        Task { await model.disconnect() }
-                    }
-                }
-            } label: {
-                Group {
-                    if let user = model.session?.user {
-                        AvatarView(name: user.name, url: user.avatarURL, size: 26)
-                    } else {
-                        Image(systemName: "person.crop.circle").font(.system(size: 16))
-                    }
-                }.frame(width: 32, height: 32)
             }
-            // Use the avatar as the entire button face, including while the menu tracks.
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .help("Account and settings").accessibilityLabel("Account and settings")
-            .accessibilityIdentifier("accountMenu")
+            .overlay(alignment: .trailing) {
+                if !model.access.locked {
+                    accountMenu.padding(.trailing, 8)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Divider().allowsHitTesting(false)
+            }
+            .frame(height: Self.height)
+    }
+
+    private var identity: some View {
+        HStack(alignment: .center, spacing: 7) {
+            AvatarView(name: model.session?.dot.displayName ?? "Dot", url: model.session?.dot.avatarURL, size: 22, isDot: true)
+            Text(model.session?.dot.displayName ?? "Your Dot")
+                .font(.subheadline.weight(.semibold))
+            Divider().frame(height: 10)
+            Text(model.connectionLabel)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .layoutPriority(1)
+                .help(model.lastSynced.map { "Last synced " + $0.formatted(date: .abbreviated, time: .shortened) }
+                    ?? "Conversation has not synced yet")
         }
+        .lineLimit(1)
+        .frame(maxWidth: 220)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            if let user = model.session?.user {
+                Text(user.name)
+                Divider()
+            }
+            Button("Open in Browser", systemImage: "arrow.up.right.square") { model.openChatGPT() }
+            SettingsLink { Label("Settings…", systemImage: "gearshape") }
+            Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
+                .disabled(model.isSending || model.isConnecting)
+            if model.session != nil {
+                Divider()
+                Button("Disconnect dotChat", systemImage: "rectangle.portrait.and.arrow.right") {
+                    Task { await model.disconnect() }
+                }
+            }
+        } label: {
+            Group {
+                if let user = model.session?.user {
+                    AvatarView(name: user.name, url: user.avatarURL, size: 22)
+                } else {
+                    Image(systemName: "person.crop.circle").font(.system(size: 16))
+                }
+            }.frame(width: 28, height: 24)
+        }
+        // Use the avatar as the entire button face, including while the menu tracks.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help("Account and settings").accessibilityLabel("Account and settings")
+        .accessibilityIdentifier("accountMenu")
     }
 }
 
@@ -885,9 +895,11 @@ struct AttachmentCard: View {
 
 struct ChatWindowConfiguration: NSViewRepresentable {
     let savesFrame: Bool
+    let onHide: (@MainActor () -> Void)?
     func makeNSView(context: Context) -> NSView {
         let view = ChatWindowView()
         view.savesFrame = savesFrame
+        view.onHide = onHide
         return view
     }
     func updateNSView(_ nsView: NSView, context: Context) {
@@ -897,13 +909,53 @@ struct ChatWindowConfiguration: NSViewRepresentable {
 
 private final class ChatWindowView: NSView {
     var savesFrame = false
+    var onHide: (@MainActor () -> Void)?
+    private weak var configuredWindow: NSWindow?
+    private var closeDelegate: ChatWindowCloseDelegate?
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let configuredWindow, let closeDelegate, configuredWindow.delegate === closeDelegate {
+            configuredWindow.delegate = closeDelegate.previous
+        }
+        configuredWindow = window
+        closeDelegate = nil
         guard let window else { return }
         window.titleVisibility = .hidden
         window.identifier = NSUserInterfaceItemIdentifier("dotChatMainWindow")
         if savesFrame {
             window.setFrameAutosaveName("dotChatMainWindow")
         }
+        if let onHide {
+            let delegate = ChatWindowCloseDelegate(previous: window.delegate, onHide: onHide)
+            closeDelegate = delegate
+            window.delegate = delegate
+        }
+    }
+}
+
+// SwiftUI still handles the window's other delegate callbacks.
+private final class ChatWindowCloseDelegate: NSObject, NSWindowDelegate {
+    weak var previous: (any NSWindowDelegate)?
+    private let onHide: @MainActor () -> Void
+
+    init(previous: (any NSWindowDelegate)?, onHide: @escaping @MainActor () -> Void) {
+        self.previous = previous
+        self.onHide = onHide
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || previous?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        if previous?.responds(to: selector) == true { return previous }
+        return super.forwardingTarget(for: selector)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        onHide()
+        return false
     }
 }

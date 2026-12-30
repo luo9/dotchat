@@ -232,8 +232,7 @@ private struct NativeComposer: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.hasVerticalScroller = false
         let editor = ComposerTextView()
         editor.isRichText = false
         editor.isAutomaticQuoteSubstitutionEnabled = false

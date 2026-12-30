@@ -13,17 +13,22 @@ enum DotChatIcon {
 
 struct ConversationWindow: View {
     let model: ChatViewModel
+    var onHide: (@MainActor () -> Void)?
 
     var body: some View {
-        ZStack {
+        VStack(spacing: 0) {
+            ChatTitleBar(model: model)
             if model.access.locked {
                 LockedConversation(access: model.access)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ChatView(model: model)
+                ChatView(model: model, minimumHeight: 480 - ChatTitleBar.height)
             }
         }
-        .background(ChatWindowConfiguration(savesFrame: !model.isDemo))
+        .ignoresSafeArea(.container, edges: .top)
+        .background(ChatWindowConfiguration(savesFrame: !model.isDemo, onHide: onHide))
         .frame(minWidth: 400, minHeight: 480)
+        .scrollIndicators(.hidden)
     }
 }
 
@@ -50,7 +55,7 @@ struct DotChatApp: App {
     var body: some Scene {
         Window("dotChat", id: "chat") {
             @Bindable var input = delegate.input
-            ConversationWindow(model: model)
+            ConversationWindow(model: model, onHide: model.lockConversation)
                 .modifier(UpdateAlerts(model: model))
                 .task(id: model.access.locked) {
                     if !model.access.locked { await GitHubUpdates.shared.scheduledChecks(model) }
@@ -101,6 +106,7 @@ struct DotChatApp: App {
         .defaultLaunchBehavior(.presented)
         .defaultSize(width: 700, height: 720)
         .windowResizability(.contentMinSize)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") {
@@ -171,6 +177,15 @@ final class DotChatAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     weak var model: ChatViewModel?
     var showChat: (() -> Void)?
     private var notificationTarget: (messageID: String, key: String)?
+    private(set) lazy var statusItem: NSStatusItem = {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)
+        item.button?.toolTip = "Open dotChat"
+        item.button?.setAccessibilityLabel("Open dotChat")
+        item.button?.target = self
+        item.button?.action = #selector(openChatFromStatusBar)
+        return item
+    }()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         if !DotChatApp.isDemo { NSApp.servicesProvider = self }
@@ -201,7 +216,12 @@ final class DotChatAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let icon = DotChatIcon.image { NSApp.applicationIconImage = icon }
         UNUserNotificationCenter.current().delegate = self
+        _ = statusItem
     }
+
+    @objc private func openChatFromStatusBar() { revealChat() }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationDidResignActive(_ notification: Notification) {
         // A system authentication dialog can itself take focus.

@@ -81,7 +81,7 @@ sign in to ChatGPT. You don’t need an OpenAI API key or a GitHub account.
 - **Connected to ChatGPT** — work and approval links open in the official client.
 
 The first version focuses on one conversation. Voice, animated avatars, native
-task approvals, menu-bar mode, and background services are outside its scope.
+task approvals and background services are outside its scope.
 
 ## Get started
 
@@ -153,6 +153,10 @@ Quit an already running instance first so the new launch uses demo mode.
 The screenshots above use demo content; no private conversation is included.
 
 ## Everyday shortcuts
+
+Click the red close button to hide the chat window and keep dotChat running.
+Click the dotChat icon in the menu bar to bring the window back. Press
+Command–Q to quit.
 
 | Shortcut | Action |
 | --- | --- |

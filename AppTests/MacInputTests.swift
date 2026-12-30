@@ -1,11 +1,48 @@
 import AppKit
 import DotChatCore
 import ServiceManagement
+import SwiftUI
 import Testing
 @testable import dotChat
 
 @MainActor
 struct MacInputTests {
+    @Test func closeButtonHidesChatAndStatusButtonReopensIt() async throws {
+        let model = ChatViewModel(isDemo: true)
+        await model.start()
+        model.draft = "Keep this draft"
+
+        let host = NSHostingController(rootView: ConversationWindow(model: model, onHide: model.lockConversation))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                                               object: window, queue: .main) { _ in
+            Issue.record("Hiding the chat must keep its window open.")
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        window.orderFront(nil)
+        host.view.layoutSubtreeIfNeeded()
+        let close = try #require(window.standardWindowButton(.closeButton))
+        #expect(window.isVisible)
+        close.performClick(nil)
+        #expect(!window.isVisible)
+        #expect(model.status == .connected)
+
+        let delegate = DotChatAppDelegate()
+        delegate.showChat = { window.makeKeyAndOrderFront(nil) }
+        let statusItem = delegate.statusItem
+        defer { NSStatusBar.system.removeStatusItem(statusItem) }
+        let button = try #require(statusItem.button)
+        #expect(button.image != nil)
+        button.performClick(nil)
+        #expect(window.isVisible)
+        #expect(model.draft == "Keep this draft")
+        window.performClose(nil)
+        #expect(!window.isVisible)
+        await model.disconnect()
+    }
+
     @Test func serviceWaitsForStartupAndAppendsOnce() async throws {
         let model = ChatViewModel(isDemo: true)
         let input = MacDraftInput()

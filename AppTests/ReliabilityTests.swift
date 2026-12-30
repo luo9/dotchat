@@ -187,12 +187,15 @@ private actor HistoryFixture: DotService {
     await service.change(total: 45)
     let model = ChatViewModel(service: service, isDemo: true)
     await model.start()
-    let host = NSHostingController(rootView: ChatView(model: model).environment(\.opaqueChatControls, true))
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 480),
+    let host = NSHostingController(rootView: ConversationWindow(model: model).environment(\.opaqueChatControls, true))
+    host.sizingOptions = []
+    let size = NSSize(width: 400, height: 480)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     defer { window.close() }
     window.contentViewController = host
+    window.setContentSize(size)
     window.displayIfNeeded()
     try await Task.sleep(for: .milliseconds(500))
     func scrollViews(in view: NSView) -> [NSScrollView] {
@@ -200,12 +203,17 @@ private actor HistoryFixture: DotService {
         return own + view.subviews.flatMap { scrollViews(in: $0) }
     }
     let scroll = try #require(scrollViews(in: host.view).max { $0.frame.height < $1.frame.height })
+    scroll.verticalScrollElasticity = .none
     #expect(model.messages.count == 20)
     for count in [40, 45] {
         let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                         wheel1: 3000, wheel2: 0, wheel3: 0))
-        scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
-        try await Task.sleep(for: .milliseconds(580))
+                                         wheel1: 6000, wheel2: 0, wheel3: 0))
+        let wheel = try #require(NSEvent(cgEvent: event))
+        // Rows can finish measuring after the first wheel event reaches the top.
+        for _ in 0..<5 where model.messages.count < count {
+            scroll.scrollWheel(with: wheel)
+            try await Task.sleep(for: .milliseconds(400))
+        }
         #expect(model.messages.count == count)
         #expect(!model.isNearBottom)
         let expectedPosition: ClosedRange<CGFloat> = count == 40 ? 850...1550 : 150...470

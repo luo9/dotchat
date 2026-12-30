@@ -203,8 +203,13 @@ struct ComposerAcceptanceTests {
         try await harness.settle { harness.editor.string == harness.model.draft && scroll.frame.height > initialHeight }
         #expect(scroll.frame.height <= 153)
         #expect(harness.editor.string == harness.model.draft)
-        #expect(scroll.hasVerticalScroller)
+        #expect(!scroll.hasVerticalScroller)
         #expect(harness.editor.isVerticallyResizable)
+        harness.editor.scrollRangeToVisible(NSRange(location: 0, length: 1))
+        let top = scroll.contentView.bounds.minY
+        let last = (harness.editor.string as NSString).length - 1
+        harness.editor.scrollRangeToVisible(NSRange(location: last, length: 1))
+        #expect(scroll.contentView.bounds.minY > top)
         await harness.model.disconnect()
     }
 
@@ -315,11 +320,13 @@ private struct ComposerHarness {
         let model = ChatViewModel(service: MockDotService(), isDemo: true)
         await model.connect()
         let host = NSHostingController(rootView: AnyView(ComposerView(model: model).environment(\.chatBodyFontSize, 14)))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 220),
+        host.sizingOptions = []
+        let size = NSSize(width: 650, height: 220)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = host
-        host.view.frame = NSRect(x: 0, y: 0, width: 650, height: 220)
+        window.setContentSize(size)
         for _ in 0..<100 {
             host.view.layoutSubtreeIfNeeded()
             if let editor: ComposerTextView = descendant(of: host.view) {
