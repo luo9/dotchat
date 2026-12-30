@@ -69,7 +69,7 @@ struct ComposerView: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(items.enumerated(), id: \.element.id) { index, item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button { insert(item) } label: {
                             HStack {
                                 Text("/" + item.name).fontWeight(.medium).lineLimit(1).layoutPriority(1)
@@ -93,35 +93,43 @@ struct ComposerView: View {
     }
 
     private var controls: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(alignment: .bottom, spacing: 10) {
-                Button { model.chooseAttachments() } label: {
-                    Image(systemName: "plus").font(.system(size: 17, weight: .medium))
-                        .frame(width: 20, height: 20)
-                }
-                .chatGlassButton().buttonBorderShape(.circle).controlSize(.large)
-                .frame(width: 44, height: 44)
-                .disabled(model.session == nil || model.draftAttachments.count >= AttachmentPolicy.maxCount)
-                .help("Attach an image or document").accessibilityLabel("Add attachment")
-
-                editor
-
-                Button {
-                    if !handlePromptKey(36) { model.send() }
-                } label: {
-                    Image(systemName: suggestions.isEmpty ? "arrow.up" : "return").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 20, height: 20)
-                }
-                .chatGlassButton(prominent: true).buttonBorderShape(.circle).controlSize(.large)
-                .tint(.accentColor).frame(width: 44, height: 44)
-                .disabled(suggestions.isEmpty && !model.canSend)
-                .help(suggestions.isEmpty ? (sendWithCommandReturn ? "Send message (Command–Return)" : "Send message (Return)") : "Insert prompt")
-                .accessibilityLabel(suggestions.isEmpty ? "Send message" : "Insert prompt")
-                .accessibilityIdentifier("sendMessage")
+        Group {
+            if #available(macOS 26.0, *) {
+                GlassEffectContainer(spacing: 8) { controlRow }
+            } else {
+                controlRow
             }
         }
         .onDrop(of: [.fileURL, .png], isTargeted: $dropTargeted) { providers in
             acceptDrops(providers)
+        }
+    }
+
+    private var controlRow: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            Button { model.chooseAttachments() } label: {
+                Image(systemName: "plus").font(.system(size: 17, weight: .medium))
+                    .frame(width: 20, height: 20)
+            }
+            .chatGlassButton().buttonBorderShape(.circle).controlSize(.large)
+            .frame(width: 44, height: 44)
+            .disabled(model.session == nil || model.draftAttachments.count >= AttachmentPolicy.maxCount)
+            .help("Attach an image or document").accessibilityLabel("Add attachment")
+
+            editor
+
+            Button {
+                if !handlePromptKey(36) { model.send() }
+            } label: {
+                Image(systemName: suggestions.isEmpty ? "arrow.up" : "return").font(.system(size: 15, weight: .semibold))
+                    .frame(width: 20, height: 20)
+            }
+            .chatGlassButton(prominent: true).buttonBorderShape(.circle).controlSize(.large)
+            .tint(.accentColor).frame(width: 44, height: 44)
+            .disabled(suggestions.isEmpty && !model.canSend)
+            .help(suggestions.isEmpty ? (sendWithCommandReturn ? "Send message (Command–Return)" : "Send message (Return)") : "Insert prompt")
+            .accessibilityLabel(suggestions.isEmpty ? "Send message" : "Insert prompt")
+            .accessibilityIdentifier("sendMessage")
         }
     }
 

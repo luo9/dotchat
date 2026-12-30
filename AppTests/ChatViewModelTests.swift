@@ -442,13 +442,14 @@ private func renderChatSnapshot(dark: Bool, width: CGFloat = 700, height: CGFloa
         .environment(\.colorScheme, dark ? .dark : .light)
         .environment(\.opaqueChatControls, opaqueControls)
     let host = NSHostingController(rootView: view)
+    host.sizingOptions = []
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                           styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     window.isReleasedWhenClosed = false
     window.title = "dotChat — Demo"
     window.contentViewController = host
-    host.view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    window.setContentSize(NSSize(width: width, height: height))
     host.view.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
     try await Task.sleep(for: .milliseconds(500))

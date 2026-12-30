@@ -47,20 +47,7 @@ struct ChatView: View {
     var body: some View {
         Group {
             if let session = model.session {
-                transcript
-                    .id(session.conversationKey)
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        VStack(spacing: 0) {
-                            // Keep the AppKit field mounted so the shortcut can hand
-                            // off keyboard input before SwiftUI's next layout pass.
-                            searchBar
-                                .frame(height: model.showingSearch ? nil : 0)
-                                .clipped()
-                                .allowsHitTesting(model.showingSearch)
-                                .accessibilityHidden(!model.showingSearch)
-                            if let notice = model.notice { noticeBar(notice) }
-                        }
-                    }
+                conversationTranscript(id: session.conversationKey)
                     .safeAreaInset(edge: .bottom, spacing: 0) { composerBar.background(ChatPalette.background(colorScheme)) }
             } else {
                 connectionView
@@ -110,6 +97,28 @@ struct ChatView: View {
         }
         .onChange(of: model.libraryTab) { _, _ in model.markReadIfVisible() }
         .accessibilityIdentifier("chatWindow")
+    }
+
+    @ViewBuilder private func conversationTranscript(id: ConversationKey) -> some View {
+        let content = transcript.id(id)
+        if #available(macOS 26.0, *) {
+            content.safeAreaBar(edge: .top, spacing: 0) { transcriptHeader }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) { transcriptHeader }
+        }
+    }
+
+    private var transcriptHeader: some View {
+        VStack(spacing: 0) {
+            // Keep the AppKit field mounted so the shortcut can hand
+            // off keyboard input before SwiftUI's next layout pass.
+            searchBar
+                .frame(height: model.showingSearch ? nil : 0)
+                .clipped()
+                .allowsHitTesting(model.showingSearch)
+                .accessibilityHidden(!model.showingSearch)
+            if let notice = model.notice { noticeBar(notice) }
+        }
     }
 
     private func watchNetworkRecovery() async {
@@ -276,7 +285,7 @@ struct ChatView: View {
                             description: Text(searching ? "Search includes messages downloaded on this Mac." : "Your conversation starts with a message."))
                             .padding(.vertical, 70)
                     }
-                    ForEach(messages.enumerated(), id: \.element.id) { index, message in
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         let previous = index > 0 ? messages[index - 1] : nil
                         let newDay = previous.map { !Calendar.current.isDate(message.createdAt, inSameDayAs: $0.createdAt) } ?? true
                         let startsGroup = newDay || model.firstUnreadID == message.id || previous.map {
@@ -491,6 +500,16 @@ struct ChatView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            identityToolbarItem.sharedBackgroundVisibility(.hidden)
+            accountToolbarItem.sharedBackgroundVisibility(.hidden)
+        } else {
+            identityToolbarItem
+            accountToolbarItem
+        }
+    }
+
+    private var identityToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             HStack(spacing: 9) {
                 AvatarView(name: model.session?.dot.displayName ?? "Dot", url: model.session?.dot.avatarURL, size: 31, isDot: true)
@@ -507,7 +526,10 @@ struct ChatView: View {
                 }.frame(maxWidth: 160, alignment: .leading)
             }.padding(.horizontal, 6).frame(maxWidth: 210)
                 .accessibilityElement(children: .combine)
-        }.sharedBackgroundVisibility(.hidden)
+        }
+    }
+
+    private var accountToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let user = model.session?.user {
@@ -539,7 +561,7 @@ struct ChatView: View {
             .menuIndicator(.hidden)
             .help("Account and settings").accessibilityLabel("Account and settings")
             .accessibilityIdentifier("accountMenu")
-        }.sharedBackgroundVisibility(.hidden).visibilityPriority(.high)
+        }
     }
 }
 

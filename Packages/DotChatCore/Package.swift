@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "DotChatCore",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "DotChatCore", targets: ["DotChatCore"]),
         .executable(name: "DotChatProbe", targets: ["DotChatProbe"])

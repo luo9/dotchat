@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-27%2B-111111" alt="Requires macOS 27 or later">
+  <img src="https://img.shields.io/badge/macOS-15%2B-111111" alt="Source builds support macOS 15 or later">
   <img src="https://img.shields.io/badge/Apple_Silicon-arm64-007AFF" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/status-public_preview-777777" alt="Public preview">
 </p>
@@ -87,6 +87,8 @@ task approvals, menu-bar mode, and background services are outside its scope.
 
 ### Install the Mac app
 
+The v0.1.27 download requires macOS 27. To run dotChat on an Apple Silicon Mac with macOS 15, build from this checkout using the instructions below.
+
 1. On an **Apple Silicon Mac running macOS 27 or later**, download the
    `macOS-arm64.zip` app archive from the [latest release](https://github.com/fuckmaz/dotChat/releases/latest).
 2. Quit any running copy, unzip the archive and move **dotChat.app** to Applications.
@@ -101,7 +103,7 @@ there for version 0.1.27.
 
 ### Build from source
 
-Building requires Xcode 27.2 or later and XcodeGen. From a local checkout, run
+Source builds support Apple Silicon Macs running macOS 15 or later. Build with Xcode 26.3 or later and XcodeGen. From a local checkout, run
 
 ```sh
 brew install xcodegen

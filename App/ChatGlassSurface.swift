@@ -24,12 +24,12 @@ struct ChatGlassSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if opaqueControls || reduceTransparency || contrast == .increased {
+        if #available(macOS 26.0, *), !opaqueControls, !reduceTransparency, contrast != .increased {
+            content.glassEffect(.regular, in: shape)
+        } else {
             content
                 .background(ChatPalette.composer(colorScheme), in: shape)
                 .overlay(shape.stroke(.primary.opacity(contrast == .increased ? 0.45 : 0.18)))
-        } else {
-            content.glassEffect(.regular, in: shape)
         }
     }
 }
@@ -51,11 +51,11 @@ private struct ChatGlassButton: ViewModifier {
     @Environment(\.opaqueChatControls) private var opaqueControls
 
     @ViewBuilder func body(content: Content) -> some View {
-        if opaqueControls || reduceTransparency || contrast == .increased {
-            content.buttonStyle(OpaqueChatButtonStyle(prominent: prominent))
-        } else {
+        if #available(macOS 26.0, *), !opaqueControls, !reduceTransparency, contrast != .increased {
             if prominent { content.buttonStyle(.glassProminent) }
             else { content.buttonStyle(.glass) }
+        } else {
+            content.buttonStyle(OpaqueChatButtonStyle(prominent: prominent))
         }
     }
 }

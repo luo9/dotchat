@@ -53,16 +53,19 @@ struct MarkdownRenderingTests {
         let host = NSHostingController(rootView: MarkdownMessageView(source: source)
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .textBackgroundColor)).environment(\.colorScheme, .light))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 420),
+        let size = NSSize(width: 720, height: 420)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
         defer { window.close() }
         window.contentViewController = host
-        host.view.frame = NSRect(x: 0, y: 0, width: 720, height: 420)
+        window.setContentSize(size)
         host.view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         host.view.layoutSubtreeIfNeeded()
+        #expect(host.view.bounds.size == size)
         let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
         window.appearance?.performAsCurrentDrawingAppearance {
             host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
