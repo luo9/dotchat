@@ -38,7 +38,7 @@ struct SettingsView: View {
                     }.padding(.vertical, 5)
                     if let dot = model.session?.dot {
                         HStack(spacing: 9) {
-                            AvatarView(name: dot.displayName, url: dot.avatarURL, size: 28, isDot: true)
+                            AvatarView(name: dot.displayName, url: nil, size: 28, isDot: true, dotImage: model.dotAvatarImage)
                             Text(dot.displayName)
                             Spacer()
                             Button("Edit in ChatGPT") { model.openChatGPT() }.buttonStyle(.borderless)

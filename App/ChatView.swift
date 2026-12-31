@@ -6,11 +6,13 @@ import SwiftUI
 import DotChatCore
 
 struct ChatView: View {
+    private let contentInset: CGFloat = 14
     @AppStorage(ChatTextSize.preferenceKey) private var textSize = ChatTextSize.standard.rawValue
     @AppStorage("sendWithCommandReturn") private var sendWithCommandReturn = false
     @State private var highlightedMessageID: String?
     @Bindable var model: ChatViewModel
     var minimumHeight: CGFloat = 480
+    var isLiveResizing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     // Visibility is sampled only when a navigation command runs.
@@ -20,6 +22,7 @@ struct ChatView: View {
         var userScrolling = false
         var reachedTop = false
         var pendingAnchor: String?
+        var viewportSize: CGSize?
     }
 
     private struct TranscriptLayout: Equatable {
@@ -40,6 +43,7 @@ struct ChatView: View {
     }
     @State private var earlierRequest: UUID?
     @State private var followingWidth: CGFloat?
+    @State private var liveTranscriptSize: CGSize?
     @State private var trackingViewport = false
     @State private var visibleRows = VisibleRows()
     @State private var beforeSearchAnchorID: String?
@@ -100,7 +104,12 @@ struct ChatView: View {
     }
 
     @ViewBuilder private func conversationTranscript(id: ConversationKey) -> some View {
-        let content = transcript.id(id)
+        let content = transcript
+            .frame(width: liveTranscriptSize?.width, height: liveTranscriptSize?.height)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
+                   alignment: model.isNearBottom && !model.showingSearch ? .bottomLeading : .topLeading)
+            .clipped()
+            .id(id)
         if #available(macOS 26.0, *) {
             content.safeAreaBar(edge: .top, spacing: 0) { transcriptHeader }
         } else {
@@ -138,43 +147,47 @@ struct ChatView: View {
     }
 
     private var composerBar: some View {
-        VStack(spacing: 9) {
-            if let activity = model.activity {
-                DotActivityView(activity: activity, dotName: model.session?.dot.displayName ?? "Your Dot")
-            }
+        VStack(spacing: 4) {
+            composerStatus
             ComposerView(model: model)
-            if model.isDemo || model.showSendHint || model.isSending || model.isConnecting || model.status != .connected {
-                HStack {
-                    if model.isSending {
-                        if model.uploadProgress.isEmpty {
-                            ProgressView().controlSize(.mini)
-                            Text("Sending…").font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            Text("Uploading attachments…").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Button("Cancel") { model.cancelDelivery() }.buttonStyle(.plain).font(.caption)
-                    } else if model.status != .connected || model.isConnecting {
-                        Text(model.isConnecting || model.status == .reconnecting
-                             ? "Reconnecting — you can keep writing" : "Offline — you can keep writing")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if model.notice == nil {
-                            Button("Reconnect") { Task { await model.connect() } }
-                                .buttonStyle(.plain).font(.caption).disabled(model.isConnecting || model.isSending)
-                        }
-                        if let sync = model.lastSynced, !model.isDemo {
-                            Spacer(minLength: 4)
-                            Text("Synced " + sync.formatted(date: .omitted, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary).fixedSize()
-                        }
-                    } else {
-                        Text(model.isDemo ? "Demo · Messages stay in this preview" :
-                             sendWithCommandReturn ? "Command–Return to send" : "Return to send · Shift–Return for a new line")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }.padding(.horizontal, 4)
+        }
+        .padding(.horizontal, contentInset).padding(.top, 5).padding(.bottom, 10)
+    }
+
+    private var composerStatus: some View {
+        HStack {
+            if model.isSending {
+                if model.uploadProgress.isEmpty {
+                    ProgressView().controlSize(.mini)
+                    Text("Sending…")
+                } else {
+                    Text("Uploading attachments…")
+                }
+                Button("Cancel") { model.cancelDelivery() }.buttonStyle(.plain)
+            } else if model.status != .connected || model.isConnecting {
+                Text(model.isConnecting || model.status == .reconnecting
+                     ? "Reconnecting — you can keep writing" : "Offline — you can keep writing")
+                if model.notice == nil {
+                    Button("Reconnect") { Task { await model.connect() } }
+                        .buttonStyle(.plain).disabled(model.isConnecting)
+                }
+                if let sync = model.lastSynced, !model.isDemo {
+                    Spacer(minLength: 4)
+                    Text("Synced " + sync.formatted(date: .omitted, time: .shortened)).fixedSize()
+                }
+            } else if let activity = model.activity {
+                DotActivityView(activity: activity, dotName: model.session?.dot.displayName ?? "Your Dot")
+            } else if model.isDemo || model.showSendHint {
+                Text(model.isDemo ? "Demo · Messages stay in this preview" :
+                     sendWithCommandReturn ? "Command–Return to send" : "Return to send · Shift–Return for a new line")
             }
-        }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 13)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, 4)
+        .frame(height: 20)
     }
 
     private var searchBar: some View {
@@ -231,7 +244,7 @@ struct ChatView: View {
         }.buttonStyle(.borderless)
             .padding(.horizontal, 14).padding(.vertical, 11)
             .chatGlassSurface(cornerRadius: 20)
-            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
+        .padding(.horizontal, contentInset).padding(.top, 8).padding(.bottom, 5)
     }
 
     private func noticeBar(_ text: String) -> some View {
@@ -248,7 +261,7 @@ struct ChatView: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Dismiss")
         }.padding(12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal, 20).padding(.vertical, 6)
+            .padding(.horizontal, contentInset).padding(.vertical, 6)
     }
 
     private var transcript: some View {
@@ -257,7 +270,7 @@ struct ChatView: View {
             let activeResultID = model.activeSearchResultID
             let query = model.showingSearch ? model.searchText.trimmingCharacters(in: .whitespacesAndNewlines) : ""
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 13) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     if model.hasEarlierHistory {
                         Button {
                             Task { await loadOlder() }
@@ -291,11 +304,11 @@ struct ChatView: View {
                         let startsGroup = newDay || model.firstUnreadID == message.id || previous.map {
                             $0.senderID != message.senderID || message.createdAt.timeIntervalSince($0.createdAt) > 180
                         } ?? true
-                        VStack(spacing: 13) {
+                        VStack(spacing: 10) {
                             if newDay {
                                 Text(message.createdAt, format: .dateTime.month(.wide).day())
                                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 7)
                             }
                             if model.firstUnreadID == message.id {
                                 Text("New replies")
@@ -317,7 +330,7 @@ struct ChatView: View {
                     Color.clear.frame(height: 7).id("conversation-bottom")
                 }
                 .environment(\.findPhrase, query)
-                .padding(.horizontal, 20).padding(.top, 14)
+                .padding(.horizontal, contentInset).padding(.top, 10)
             }
             .clipped()
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -336,9 +349,11 @@ struct ChatView: View {
                 }
             }
             .onScrollGeometryChange(for: TranscriptLayout?.self) { [trackingViewport] geometry in
-                trackingViewport ? TranscriptLayout(geometry) : nil
+                trackingViewport && !isLiveResizing ? TranscriptLayout(geometry) : nil
             } action: { old, current in
-                guard let layout = current, !model.showingSearch else { return }
+                guard let layout = current, !isLiveResizing else { return }
+                visibleRows.viewportSize = CGSize(width: layout.viewportWidth, height: layout.viewportHeight)
+                guard !model.showingSearch else { return }
                 // Text wraps in multiple layout passes. An intermediate offset reset
                 // during a width change is not a request to stop following replies.
                 if let old, old.viewportWidth != layout.viewportWidth, model.isNearBottom,
@@ -363,7 +378,19 @@ struct ChatView: View {
                 guard followingWidth != nil else { return }
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                 followingWidth = nil
-                if model.isNearBottom && !model.showingSearch { scrollToBottom(proxy) }
+                if model.isNearBottom && !model.showingSearch && !isLiveResizing { scrollToBottom(proxy) }
+            }
+            .onChange(of: isLiveResizing) { _, resizing in
+                if resizing {
+                    // Clip the existing viewport to the window until AppKit ends live resize.
+                    liveTranscriptSize = visibleRows.viewportSize
+                    followingWidth = nil
+                } else {
+                    liveTranscriptSize = nil
+                    if model.isNearBottom && !model.showingSearch && !visibleRows.userScrolling {
+                        scrollToBottom(proxy)
+                    }
+                }
             }
             .task(id: earlierRequest) {
                 guard let request = earlierRequest else { return }
@@ -505,7 +532,7 @@ struct ChatTitleBar: View {
     let model: ChatViewModel
 
     var body: some View {
-        Rectangle().fill(.bar)
+        Rectangle().fill(Color(nsColor: .windowBackgroundColor))
             .gesture(WindowDragGesture())
             .overlay {
                 if !model.access.locked {
@@ -525,7 +552,8 @@ struct ChatTitleBar: View {
 
     private var identity: some View {
         HStack(alignment: .center, spacing: 7) {
-            AvatarView(name: model.session?.dot.displayName ?? "Dot", url: model.session?.dot.avatarURL, size: 22, isDot: true)
+            AvatarView(name: model.session?.dot.displayName ?? "Dot", url: nil, size: 22,
+                           isDot: true, dotImage: model.dotAvatarImage)
             Text(model.session?.dot.displayName ?? "Your Dot")
                 .font(.subheadline.weight(.semibold))
             Divider().frame(height: 10)
@@ -578,6 +606,7 @@ struct ChatTitleBar: View {
 struct MessageRow: View {
     @Environment(\.chatBodyFontSize) private var fontSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let message: Message
     let isSearchResult: Bool
     let startsGroup: Bool
@@ -595,12 +624,20 @@ struct MessageRow: View {
         model.senderName(for: message.role)
     }
 
+    private var displayedText: String {
+        guard !reduceMotion, !inThread, !model.showingSearch,
+              let presentation = model.liveReply, presentation.id == message.id,
+              !presentation.visibleText.isEmpty else { return message.text }
+        return presentation.visibleText
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if isUser { Spacer(minLength: 72) }
+        HStack(alignment: .top, spacing: 8) {
+            if isUser { Spacer(minLength: 52) }
             else {
                 if startsGroup {
-                    AvatarView(name: senderName, url: isSystem ? nil : model.session?.dot.avatarURL, size: 28, isDot: !isSystem)
+                    AvatarView(name: senderName, url: nil, size: 28,
+                               isDot: !isSystem, dotImage: isSystem ? nil : model.dotAvatarImage)
                 } else { Color.clear.frame(width: 28, height: 1) }
             }
             VStack(alignment: isUser ? .trailing : .leading, spacing: 5) {
@@ -618,7 +655,7 @@ struct MessageRow: View {
                     if !message.text.isEmpty {
                         Group {
                             if isUser { FindText(message.text).textSelection(.enabled) }
-                            else { MarkdownMessageView(source: message.text).environment(\.codeFileModel, model) }
+                            else { MarkdownMessageView(source: displayedText).environment(\.codeFileModel, model) }
                         }.lineSpacing(3)
                          .environment(\.findPhrase, model.searchAttachmentsOnly ? "" : query)
                     }
@@ -627,7 +664,7 @@ struct MessageRow: View {
                     }
                 }
                 .font(.system(size: fontSize))
-                .padding(.horizontal, 15).padding(.vertical, 12)
+                .padding(.horizontal, 13).padding(.vertical, 9)
                 .background(isUser ? Color.accentColor.opacity(0.105) : ChatPalette.reply(colorScheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay {
                     if isSearchResult {
@@ -659,7 +696,7 @@ struct MessageRow: View {
                 .modifier(SwipeToReply(messageID: message.id, enabled: message.delivery == .sent) {
                     model.startReply(message)
                 })
-                .frame(maxWidth: 610, alignment: isUser ? .trailing : .leading)
+                .frame(maxWidth: 720, alignment: isUser ? .trailing : .leading)
                 .contextMenu {
                     if message.delivery == .sent {
                         Button("Reply", systemImage: "arrowshape.turn.up.left") { model.startReply(message) }
@@ -687,7 +724,7 @@ struct MessageRow: View {
                 }
                 if isUser, message.delivery != .sent { deliveryLabel }
             }
-            if !isUser { Spacer(minLength: 65) }
+            if !isUser { Spacer(minLength: 52) }
         }
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
         .contentShape(Rectangle())
@@ -896,20 +933,29 @@ struct AttachmentCard: View {
 struct ChatWindowConfiguration: NSViewRepresentable {
     let savesFrame: Bool
     let onHide: (@MainActor () -> Void)?
-    func makeNSView(context: Context) -> NSView {
+    let background: NSColor
+    let onLiveResize: @MainActor (Bool) -> Void
+
+    func makeNSView(context: Context) -> ChatWindowView {
         let view = ChatWindowView()
         view.savesFrame = savesFrame
         view.onHide = onHide
+        updateNSView(view, context: context)
         return view
     }
-    func updateNSView(_ nsView: NSView, context: Context) {
-        nsView.window?.titleVisibility = .hidden
+    func updateNSView(_ nsView: ChatWindowView, context: Context) {
+        nsView.windowBackground = background
+        nsView.onLiveResize = onLiveResize
     }
 }
 
-private final class ChatWindowView: NSView {
+final class ChatWindowView: NSView {
     var savesFrame = false
     var onHide: (@MainActor () -> Void)?
+    var onLiveResize: (@MainActor (Bool) -> Void)?
+    var windowBackground = NSColor.windowBackgroundColor {
+        didSet { updateWindowBackground() }
+    }
     private weak var configuredWindow: NSWindow?
     private var closeDelegate: ChatWindowCloseDelegate?
 
@@ -922,6 +968,7 @@ private final class ChatWindowView: NSView {
         closeDelegate = nil
         guard let window else { return }
         window.titleVisibility = .hidden
+        updateWindowBackground()
         window.identifier = NSUserInterfaceItemIdentifier("dotChatMainWindow")
         if savesFrame {
             window.setFrameAutosaveName("dotChatMainWindow")
@@ -930,6 +977,22 @@ private final class ChatWindowView: NSView {
             let delegate = ChatWindowCloseDelegate(previous: window.delegate, onHide: onHide)
             closeDelegate = delegate
             window.delegate = delegate
+        }
+    }
+
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        onLiveResize?(true)
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        onLiveResize?(false)
+    }
+
+    private func updateWindowBackground() {
+        if let window, window.backgroundColor != windowBackground {
+            window.backgroundColor = windowBackground
         }
     }
 }

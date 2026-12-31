@@ -424,6 +424,56 @@ import SwiftUI
     #expect(!model.isWorking)
 }
 
+@Test @MainActor func liveReplyRevealsReceivedTextAndKeepsCompleteMessageInHistory() async throws {
+    let service = EventTestService()
+    let model = ChatViewModel(service: service, isDemo: true)
+    await model.connect()
+    let prefix = String(repeating: "👩‍💻 已收到。", count: 20)
+    var message = Message(id: "live", senderID: "demo-dot", role: .assistant, text: prefix)
+    await service.emit(.message(message))
+    for _ in 0..<50 where model.liveReply == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let presentation = try #require(model.liveReply)
+    #expect(!presentation.visibleText.isEmpty && presentation.visibleText != prefix)
+    #expect(prefix.hasPrefix(presentation.visibleText))
+    #expect(model.messages.last?.text == prefix)
+
+    message.text += " 收到后续内容。"
+    message.updatedAt = .now
+    let complete = message.text
+    await service.emit(.message(message))
+    for _ in 0..<120 where presentation.visibleText != complete {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.liveReply === presentation)
+    #expect(presentation.visibleText == complete)
+    #expect(model.messages.last?.text == complete)
+    await model.disconnect()
+    #expect(model.liveReply == nil)
+}
+
+@Test @MainActor func dotAvatarKeepsLastImageThroughProfileRefreshAndClearsOnAccountChange() async throws {
+    let model = ChatViewModel(isDemo: true)
+    model.snapshot = ConversationSnapshot(session: MockDotService.session)
+    model.snapshot?.session.dot.avatarURL = URL(string: "https://chatgpt.com/avatar/first")
+    let data = try #require(DotChatIcon.image?.tiffRepresentation)
+    let firstRequest = try #require(model.dotAvatarRequest)
+    await model.refreshDotAvatar(firstRequest) { _ in data }
+    let firstImage = try #require(model.dotAvatarImage)
+
+    model.snapshot?.session.dot.avatarURL = nil
+    #expect(model.dotAvatarImage === firstImage)
+    model.snapshot?.session.dot.avatarURL = URL(string: "https://chatgpt.com/avatar/next")
+    let nextRequest = try #require(model.dotAvatarRequest)
+    await model.refreshDotAvatar(nextRequest) { _ in throw URLError(.notConnectedToInternet) }
+    #expect(model.dotAvatarImage === firstImage)
+    await model.refreshDotAvatar(nextRequest) { _ in data }
+    #expect(model.dotAvatarImage != nil && model.dotAvatarImage !== firstImage)
+
+    model.snapshot?.session.account.accountID = "another-account"
+    await model.refreshDotAvatar(nextRequest) { _ in data }
+    #expect(model.dotAvatarImage == nil)
+}
+
 @MainActor
 private func renderChatSnapshot(dark: Bool, width: CGFloat = 700, height: CGFloat = 720,
                                 activity: DotActivity? = nil, opaqueControls: Bool = true,

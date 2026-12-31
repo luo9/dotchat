@@ -8,10 +8,52 @@ import DotChatCore
 
 @MainActor
 @Observable
+final class LiveReplyPresentation {
+    let id: String
+    private(set) var visibleText = ""
+    @ObservationIgnored private var target = ""
+    @ObservationIgnored private var revealTask: Task<Void, Never>?
+
+    init(id: String) { self.id = id }
+
+    func update(_ text: String) {
+        guard text != target else { return }
+        let isAppend = text.hasPrefix(target)
+        target = text
+        stop()
+        guard isAppend else {
+            visibleText = text
+            return
+        }
+        var end = text.index(text.startIndex, offsetBy: visibleText.count)
+        let batch = max(4, (text.distance(from: end, to: text.endIndex) + 23) / 24)
+        end = text.index(end, offsetBy: batch, limitedBy: text.endIndex) ?? text.endIndex
+        visibleText = String(text[..<end])
+        guard end != text.endIndex else { return }
+        revealTask = Task { [weak self] in
+            while end != text.endIndex, !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(28)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                end = text.index(end, offsetBy: batch, limitedBy: text.endIndex) ?? text.endIndex
+                self.visibleText = String(text[..<end])
+            }
+        }
+    }
+
+    func stop() {
+        revealTask?.cancel()
+        revealTask = nil
+    }
+}
+
+@MainActor
+@Observable
 final class ChatViewModel {
     var snapshot: ConversationSnapshot? {
         didSet {
             if oldValue?.session.conversationKey != snapshot?.session.conversationKey {
+                loadedDotAvatar = nil
+                stopLiveReply()
                 invalidateFileAccess()
                 prompts.selectConversation(snapshot?.session.conversationKey.storageKey)
                 showingPrompts = false
@@ -19,6 +61,13 @@ final class ChatViewModel {
             visibleCache = nil
             replyCache = nil
             resultCache = nil
+            if let liveReply {
+                if let latest = snapshot?.messages.last, latest.id == liveReply.id, latest.deletedAt == nil {
+                    liveReply.update(latest.text)
+                } else {
+                    stopLiveReply()
+                }
+            }
             if let unread = firstUnreadID, snapshot?.messages.contains(where: { $0.id == unread && $0.deletedAt == nil }) != true {
                 markRead()
             }
@@ -157,6 +206,40 @@ final class ChatViewModel {
     }
 
     var session: DotSession? { snapshot?.session }
+    private(set) var liveReply: LiveReplyPresentation?
+
+    private func stopLiveReply() {
+        liveReply?.stop()
+        liveReply = nil
+    }
+
+    struct DotAvatarRequest: Equatable {
+        let conversation: ConversationKey
+        let dotID: String
+        let url: URL?
+    }
+
+    private var loadedDotAvatar: (request: DotAvatarRequest, image: NSImage)?
+
+    var dotAvatarRequest: DotAvatarRequest? {
+        session.map { DotAvatarRequest(conversation: $0.conversationKey, dotID: $0.dot.id, url: $0.dot.avatarURL) }
+    }
+
+    var dotAvatarImage: NSImage? {
+        guard let current = dotAvatarRequest, let loaded = loadedDotAvatar,
+              loaded.request.conversation == current.conversation,
+              loaded.request.dotID == current.dotID else { return nil }
+        return loaded.image
+    }
+
+    func refreshDotAvatar(_ request: DotAvatarRequest?,
+                          load: @Sendable (URL) async throws -> Data = { try await AvatarLoader.shared.data(for: $0) }) async {
+        guard let request, request == dotAvatarRequest, loadedDotAvatar?.request != request,
+              let url = request.url, let data = try? await load(url),
+              !Task.isCancelled, request == dotAvatarRequest, let image = NSImage(data: data) else { return }
+        loadedDotAvatar = (request, image)
+    }
+
     var activity: DotActivity? {
         guard status == .connected, session != nil else { return nil }
         return inlineActivity ?? (isWorking ? DotActivity(kind: .working) : nil)
@@ -1078,6 +1161,7 @@ final class ChatViewModel {
     }
 
     private func resetSessionOperations() {
+        stopLiveReply()
         invalidateFileAccess()
         fullSaveNeeded = true
         isLoadingOlder = false
@@ -1194,6 +1278,12 @@ final class ChatViewModel {
             if var current = snapshot {
                 let isNew = !current.messages.contains(where: { $0.id == message.id })
                 apply([message], to: &current)
+                if isNew, message.role == .assistant, message.deletedAt == nil,
+                   message.createdAt >= (historyCutoff ?? .distantPast),
+                   current.messages.last?.id == message.id, isNearBottom, !showingSearch, !access.locked {
+                    stopLiveReply()
+                    liveReply = LiveReplyPresentation(id: message.id)
+                }
                 snapshot = current
                 lastSynced = .now
                 if isNew { recordIncoming(message, notify: true) }

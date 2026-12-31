@@ -155,8 +155,8 @@ The screenshots above use demo content; no private conversation is included.
 ## Everyday shortcuts
 
 Click the red close button to hide the chat window and keep dotChat running.
-Click the dotChat icon in the menu bar to bring the window back. Press
-Command–Q to quit.
+dotChat lives in the menu bar. Click its app icon to bring the window back,
+or right-click it and choose **Quit dotChat**.
 
 | Shortcut | Action |
 | --- | --- |

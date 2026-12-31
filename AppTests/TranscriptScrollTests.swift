@@ -14,11 +14,13 @@ import Testing
         }
         model.snapshot?.messages = (0..<25).map(reply)
         let host = NSHostingController(rootView: ChatView(model: model).environment(\.opaqueChatControls, true))
+        host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 500),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentViewController = host
+        window.setContentSize(NSSize(width: 580, height: 500))
         func settle() async throws {
             host.view.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -37,11 +39,24 @@ import Testing
         }
         #expect(abs(bottomGap) < 3)
 
+        let idleViewportHeight = scroll.bounds.height
+        model.isWorking = true
+        try await settle()
+        #expect(scroll.bounds.height == idleViewportHeight)
+        model.inlineActivity = DotActivity(kind: .tools, text: String(repeating: "Reviewing documents and checking results. ", count: 8))
+        try await settle()
+        #expect(scroll.bounds.height == idleViewportHeight)
+
         // Same ID, different height. Neither an edit nor a growing draft should pause following.
         model.snapshot?.messages[24].text += String(repeating: "\nMore text in this reply.", count: 18)
         try await settle()
         #expect(abs(bottomGap) < 3)
         #expect(model.isNearBottom)
+        model.isWorking = false
+        model.inlineActivity = nil
+        try await settle()
+        #expect(scroll.bounds.height == idleViewportHeight)
+        #expect(abs(bottomGap) < 3)
         model.snapshot?.messages.append(reply(25))
         try await settle()
         #expect(abs(bottomGap) < 3)
@@ -137,13 +152,29 @@ import Testing
         try await Task.sleep(for: .milliseconds(450))
         #expect(host.view.bounds.width == 700)
         #expect(model.isNearBottom)
-        window.setFrame(NSRect(x: 0, y: 0, width: 400, height: 660), display: true)
-        try await Task.sleep(for: .milliseconds(450))
+        func windowConfiguration(in view: NSView) -> ChatWindowView? {
+            (view as? ChatWindowView) ?? view.subviews.lazy.compactMap { windowConfiguration(in: $0) }.first
+        }
         func scrollViews(in view: NSView) -> [NSScrollView] {
             let own = (view as? NSScrollView).map { [$0] } ?? []
             return own + view.subviews.flatMap { scrollViews(in: $0) }
         }
+        let configuration = try #require(windowConfiguration(in: host.view))
         let scroll = try #require(scrollViews(in: host.view).max { $0.frame.height < $1.frame.height })
+        let initialViewport = scroll.bounds.size
+        configuration.viewWillStartLiveResize()
+        try await Task.sleep(for: .milliseconds(40))
+        window.setFrame(NSRect(x: 0, y: 0, width: 700, height: 680), display: true)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(abs(scroll.bounds.height - initialViewport.height) < 1)
+        window.setFrame(NSRect(x: 0, y: 0, width: 550, height: 750), display: true)
+        try await Task.sleep(for: .milliseconds(40))
+        window.setFrame(NSRect(x: 0, y: 0, width: 400, height: 660), display: true)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(model.isNearBottom)
+        configuration.viewDidEndLiveResize()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(scroll.bounds.height < initialViewport.height)
         let document = try #require(scroll.documentView)
         #expect(document.bounds.height > scroll.bounds.height)
         let gap = document.bounds.height - scroll.documentVisibleRect.maxY + scroll.contentInsets.bottom

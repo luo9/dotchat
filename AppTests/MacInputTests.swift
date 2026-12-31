@@ -34,7 +34,11 @@ struct MacInputTests {
         let statusItem = delegate.statusItem
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
         let button = try #require(statusItem.button)
-        #expect(button.image != nil)
+        #expect(Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true)
+        let icon = try #require(button.image)
+        #expect(icon === DotChatIcon.statusBarImage)
+        #expect(icon.size == NSSize(width: 18, height: 18))
+        #expect(!icon.isTemplate)
         button.performClick(nil)
         #expect(window.isVisible)
         #expect(model.draft == "Keep this draft")

@@ -9,11 +9,20 @@ import UserNotifications
 enum DotChatIcon {
     static let image = Bundle.main.url(forResource: "dotChatMonochrome", withExtension: "icns")
         .flatMap { NSImage(contentsOf: $0) }
+
+    static let statusBarImage: NSImage? = {
+        guard let icon = image?.copy() as? NSImage else { return nil }
+        icon.size = NSSize(width: 18, height: 18)
+        icon.isTemplate = false
+        return icon
+    }()
 }
 
 struct ConversationWindow: View {
     let model: ChatViewModel
     var onHide: (@MainActor () -> Void)?
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isLiveResizing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,11 +31,14 @@ struct ConversationWindow: View {
                 LockedConversation(access: model.access)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ChatView(model: model, minimumHeight: 480 - ChatTitleBar.height)
+                ChatView(model: model, minimumHeight: 480 - ChatTitleBar.height, isLiveResizing: isLiveResizing)
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .background(ChatWindowConfiguration(savesFrame: !model.isDemo, onHide: onHide))
+        .background(ChatPalette.background(colorScheme).ignoresSafeArea())
+        .background(ChatWindowConfiguration(savesFrame: !model.isDemo, onHide: onHide,
+                                            background: NSColor(ChatPalette.background(colorScheme)),
+                                            onLiveResize: { isLiveResizing = $0 }))
         .frame(minWidth: 400, minHeight: 480)
         .scrollIndicators(.hidden)
     }
@@ -57,6 +69,9 @@ struct DotChatApp: App {
             @Bindable var input = delegate.input
             ConversationWindow(model: model, onHide: model.lockConversation)
                 .modifier(UpdateAlerts(model: model))
+                .task(id: model.dotAvatarRequest) { [request = model.dotAvatarRequest] in
+                    await model.refreshDotAvatar(request)
+                }
                 .task(id: model.access.locked) {
                     if !model.access.locked { await GitHubUpdates.shared.scheduledChecks(model) }
                 }
@@ -179,11 +194,12 @@ final class DotChatAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     private var notificationTarget: (messageID: String, key: String)?
     private(set) lazy var statusItem: NSStatusItem = {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)
+        item.button?.image = DotChatIcon.statusBarImage
         item.button?.toolTip = "Open dotChat"
         item.button?.setAccessibilityLabel("Open dotChat")
         item.button?.target = self
-        item.button?.action = #selector(openChatFromStatusBar)
+        item.button?.action = #selector(handleStatusBarClick)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         return item
     }()
 
@@ -219,7 +235,23 @@ final class DotChatAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
         _ = statusItem
     }
 
-    @objc private func openChatFromStatusBar() { revealChat() }
+    @objc private func handleStatusBarClick(_ button: NSStatusBarButton) {
+        guard NSApp.currentEvent?.type == .rightMouseUp else {
+            revealChat()
+            return
+        }
+        let menu = NSMenu()
+        let open = menu.addItem(withTitle: "Open dotChat", action: #selector(openChatFromStatusMenu), keyEquivalent: "")
+        open.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "Quit dotChat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
+        statusItem.menu = menu
+        button.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func openChatFromStatusMenu() { revealChat() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
